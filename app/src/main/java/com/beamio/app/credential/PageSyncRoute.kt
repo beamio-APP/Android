@@ -136,6 +136,18 @@ object PageSyncRoute {
     }
 
     /**
+     * Decision 13 (2026-12-01, 第十一批): a trusted pwaWalletSync that carries a plaintext `phrase` next to a cipher forwards only
+     * the cipher. The phrase is removed (top level, any letter case); nothing else changes. Other commands are returned unchanged.
+     */
+    fun dropPlaintextBesideCipher(body: JSONObject): JSONObject {
+        if (body.optString("type") != PWA_SYNC) return body
+        // A cipher is present when the key holds a value; a JSON null is no cipher, and then the phrase is the only copy and stays.
+        if (!body.has("cipher") || body.isNull("cipher")) return body
+        body.keys().asSequence().filter { it.lowercase() == "phrase" }.toList().forEach { body.remove(it) }
+        return body
+    }
+
+    /**
      * The shell's log line for a page-sync request (NE-07, E6): the command, the trust outcome, the reqId and the error code only.
      * It never takes the reply, so a phrase or an address from the SDK cannot reach the log through this line.
      */
@@ -151,6 +163,7 @@ object PageSyncRoute {
     fun channelAnswer(body: JSONObject, trusted: Boolean, sdk: (JSONObject) -> JSONObject?): JSONObject? {
         body.remove("trustedOrigin")
         refusalBeforeSdk(body, trusted)?.let { return it }
+        dropPlaintextBesideCipher(body) // decision 13: only the cipher goes on when both are present
         body.put("trustedOrigin", true)
         return sdk(body)
     }

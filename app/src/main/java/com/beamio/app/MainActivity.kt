@@ -2041,6 +2041,8 @@ class MainActivity : ComponentActivity() {
                     deliver(chatEvent(refusal))
                     return@execute
                 }
+                // Decision 13 (2026-12-01): a plaintext phrase beside a cipher is dropped; only the cipher goes on to the SDK.
+                PageSyncRoute.dropPlaintextBesideCipher(body)
                 body.put("trustedOrigin", true)
                 val sdkOut = sdkDeliver(deliver)
                 val unlockCallId = if (command == PageSyncRoute.PASSCODE_UNLOCK) body.optString("callId").trim() else ""

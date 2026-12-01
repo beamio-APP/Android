@@ -415,6 +415,82 @@ class PageSyncRouteTest {
         assertEquals("untrusted_source", refusal?.optString("error"))
     }
 
+    // Decision 13 (2026-12-01, 第十一批): a trusted pwaWalletSync with a plaintext phrase AND a cipher forwards only the cipher.
+
+    /** Decision 13: the phrase is dropped next to a cipher; the SDK sees the cipher and not the phrase. */
+    @Test
+    fun pwaWalletSyncWithPhraseAndCipherForwardsOnlyTheCipher() {
+        val body = mgSync("eoa" to eoa, "cipher" to v3Envelope(), "phrase" to "w w", "seq" to 4)
+        val (answer, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
+        assertTrue("forwarded", fwd != null)
+        assertEquals(setOf("type", "reqId", "eoa", "cipher", "seq", "trustedOrigin"), fwd!!.keys().asSequence().toSet())
+        assertFalse(fwd.toString().contains("w w"))
+        assertEquals(true, answer?.optBoolean("ok"))
+    }
+
+    /** Decision 13: the passcode travels with the cipher; only the phrase is dropped. */
+    @Test
+    fun pwaWalletSyncWithPhraseCipherAndPasscodeKeepsThePasscodeAndDropsThePhrase() {
+        val body = mgSync("eoa" to eoa, "cipher" to v3Envelope(), "phrase" to "w w", "passcode" to synthPasscode, "seq" to 4)
+        val (_, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
+        assertEquals(setOf("type", "reqId", "eoa", "cipher", "passcode", "seq", "trustedOrigin"), fwd!!.keys().asSequence().toSet())
+    }
+
+    /** Decision 13: the phrase key is matched in any letter case, like the other key checks. */
+    @Test
+    fun pwaWalletSyncPhraseKeyInAnyCaseIsDroppedBesideCipher() {
+        val body = mgSync("eoa" to eoa, "cipher" to v3Envelope(), "Phrase" to "w w", "seq" to 4)
+        val (_, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
+        assertFalse(fwd!!.has("Phrase"))
+        assertFalse(fwd.has("phrase"))
+    }
+
+    /** Decision 13 guard: without a cipher the phrase is the only copy and is forwarded unchanged. */
+    @Test
+    fun pwaWalletSyncPhraseWithoutCipherIsForwardedUnchanged() {
+        val body = mgSync("eoa" to eoa, "phrase" to "w w", "seq" to 4)
+        val (_, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
+        assertEquals("w w", fwd!!.optString("phrase"))
+    }
+
+    /** Decision 13 guard: a null cipher is no cipher, so the phrase is kept (it must not be lost). */
+    @Test
+    fun pwaWalletSyncNullCipherKeepsThePhrase() {
+        val body = mgSync("eoa" to eoa, "cipher" to null, "phrase" to "w w", "seq" to 4)
+        val (_, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
+        assertEquals("w w", fwd!!.optString("phrase"))
+    }
+
+    /** Decision 13 guard: an untrusted source forwards nothing, whatever the body holds. */
+    @Test
+    fun untrustedPwaWalletSyncWithPhraseAndCipherNeverReachesTheSdk() {
+        val body = mgSync("eoa" to eoa, "cipher" to v3Envelope(), "phrase" to "w w", "seq" to 4)
+        val (answer, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet(), origin = "https://evil.example"))
+        assertEquals("untrusted_source", answer?.optString("error"))
+        assertNull(fwd)
+    }
+
+    /** Decision 13 is limited to pwaWalletSync: the drop does not touch other commands. */
+    @Test
+    fun dropRuleIsLimitedToPwaWalletSync() {
+        val preread = JSONObject().put("type", "nativeMnemonicPreread").put("reqId", 7).put("seq", 1)
+            .put("cipher", v3Envelope()).put("phrase", "w w")
+        assertEquals("w w", PageSyncRoute.dropPlaintextBesideCipher(JSONObject(preread.toString())).optString("phrase"))
+        val unlock = JSONObject().put("type", "passcodeUnlock").put("reqId", 7).put("passcode", synthPasscode).put("cipher", v3Envelope())
+            .put("phrase", "w w")
+        assertEquals("w w", PageSyncRoute.dropPlaintextBesideCipher(JSONObject(unlock.toString())).optString("phrase"))
+    }
+
+    /** Decision 13: the helper removes the top-level phrase and nothing else. */
+    @Test
+    fun dropPlaintextBesideCipherRemovesOnlyTheTopLevelPhrase() {
+        val body = JSONObject().put("type", "pwaWalletSync").put("reqId", 7).put("eoa", eoa).put("cipher", v3Envelope())
+            .put("phrase", "w w").put("passcode", synthPasscode)
+        val out = PageSyncRoute.dropPlaintextBesideCipher(body)
+        assertFalse(out.has("phrase"))
+        assertTrue(out.has("cipher") && out.has("passcode") && out.has("eoa") && out.has("type") && out.has("reqId"))
+    }
+
     @Test
     fun mg09UntrustedSourceOrUnverifiedBundleIsRefusedForEveryForm() {
         val forms = listOf(

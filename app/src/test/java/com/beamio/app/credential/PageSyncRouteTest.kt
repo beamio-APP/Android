@@ -387,7 +387,14 @@ class PageSyncRouteTest {
     @Test
     fun mg06PasscodeThatIsNotASixDigitStringIsForwarded() {
         for (p in listOf<Any?>("12345", "1234567", "abcdef", 123456, null)) {
-            assertForwarded("passcode=$p", mgSync("eoa" to eoa, "cipher" to v3Envelope(), "passcode" to p, "seq" to 4))
+            val body = mgSync("eoa" to eoa, "cipher" to v3Envelope(), "passcode" to p, "seq" to 4)
+            // mgSync writes JSONObject.NULL for a null value, so the key is present in the input (not removed by put(k, null)).
+            assertTrue("passcode=$p present in the input", body.has("passcode"))
+            assertForwarded("passcode=$p", body)
+            // Decision 9: the value reaches the SDK as sent, a null included; a silently removed key is a change, so it must fail.
+            val (_, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
+            assertTrue("passcode=$p kept in the forwarded body", fwd!!.has("passcode"))
+            assertEquals("passcode=$p value as sent", p == null, fwd.isNull("passcode"))
         }
     }
 
@@ -457,8 +464,12 @@ class PageSyncRouteTest {
     @Test
     fun pwaWalletSyncNullCipherKeepsThePhrase() {
         val body = mgSync("eoa" to eoa, "cipher" to null, "phrase" to "w w", "seq" to 4)
+        // Precondition: the cipher key is present with JSON null (mgSync writes JSONObject.NULL), so the null branch decides.
+        assertTrue("cipher present as JSON null in the input", body.has("cipher") && body.isNull("cipher"))
         val (_, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
-        assertEquals("w w", fwd!!.optString("phrase"))
+        // The null cipher must reach the SDK as sent (not removed), and the phrase must be kept.
+        assertTrue("cipher kept as JSON null in the forwarded body", fwd!!.has("cipher") && fwd.isNull("cipher"))
+        assertEquals("w w", fwd.optString("phrase"))
     }
 
     /** Decision 13 guard: an untrusted source forwards nothing, whatever the body holds. */

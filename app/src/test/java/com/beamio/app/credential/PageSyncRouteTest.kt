@@ -79,12 +79,26 @@ class PageSyncRouteTest {
         }
     }
 
+    /** Decision 9 (2026-12-01): only the source is checked. A trusted pwaWalletSync with a phrase, or with a key-like field, is forwarded. */
     @Test
-    fun trustedPwaWalletSyncAllowsPhraseOnly() {
+    fun trustedPwaWalletSyncForwardsPhraseAndKeyLikeFields() {
         val ok = JSONObject(flat("pwaWalletSync", mapOf("phrase" to "w w", "eoa" to eoa, "seq" to 3)))
         assertNull(PageSyncRoute.refusalBeforeSdk(ok, trusted = true))
-        val bad = JSONObject(flat("pwaWalletSync", mapOf("privateKeyHex" to "x", "phrase" to "w w")))
-        assertEquals("key_over_bridge_refused", PageSyncRoute.refusalBeforeSdk(bad, trusted = true)?.optString("error"))
+        val withKey = JSONObject(flat("pwaWalletSync", mapOf("privateKeyHex" to "x", "phrase" to "w w")))
+        assertNull(PageSyncRoute.refusalBeforeSdk(withKey, trusted = true))
+    }
+
+    /** Decision 9: every key-like field, top level or nested, is forwarded for pwaWalletSync. */
+    @Test
+    fun trustedPwaWalletSyncForwardsEveryKeyLikeField() {
+        val names = listOf("mnemonic", "eoaPrivateKey", "privateKey", "privateKeyHex", "walletPrivateKey", "seed", "recoveryCode", "pin",
+            "password", "oldPasscode", "newPasscode", "pgpPrivateKeyArmored", "privateKeyArmored")
+        for (field in names) {
+            val body = JSONObject(flat("pwaWalletSync", mapOf("eoa" to eoa, "phrase" to "w w", field to "x", "seq" to 3)))
+            assertNull(field, PageSyncRoute.refusalBeforeSdk(body, trusted = true))
+        }
+        val nested = JSONObject(flat("pwaWalletSync", mapOf("phrase" to "w w", "seq" to 3))).put("extra", JSONObject().put("mnemonic", "x"))
+        assertNull("nested", PageSyncRoute.refusalBeforeSdk(nested, trusted = true))
     }
 
     @Test
@@ -102,8 +116,8 @@ class PageSyncRouteTest {
     }
 
     @Test
-    fun forbiddenFieldSetsDiffer() {
-        assertFalse(PageSyncRoute.forbiddenFieldsFor("pwaWalletSync").contains("phrase"))
+    fun pwaWalletSyncHasNoForbiddenFieldsWhilePrereadKeepsItsRefusals() {
+        assertTrue(PageSyncRoute.forbiddenFieldsFor("pwaWalletSync").isEmpty())
         assertTrue(PageSyncRoute.forbiddenFieldsFor("nativeMnemonicPreread").contains("phrase"))
     }
 
@@ -346,54 +360,59 @@ class PageSyncRouteTest {
         }
     }
 
-    @Test
-    fun mg03PasscodeWithPhraseAndNoCipherIsRefused() {
-        assertEquals("key_over_bridge_refused", mgRefusal(mgSync("eoa" to eoa, "phrase" to "w w", "passcode" to synthPasscode, "seq" to 4)))
+    /** Decision 9: the trusted pwaWalletSync reaches the SDK with the shell's marker, and the SDK's ack comes back unchanged. */
+    private fun assertForwarded(label: String, body: JSONObject) {
+        val (answer, fwd) = mgAnswer(JSONObject(body.toString()), mgInputs(emptySet()))
+        assertTrue("$label not forwarded", fwd != null)
+        assertEquals(label, true, fwd!!.opt("trustedOrigin"))
+        assertEquals(label, true, answer?.optBoolean("ok"))
     }
 
     @Test
-    fun mg04PasscodeAloneIsRefused() {
-        assertEquals("key_over_bridge_refused", mgRefusal(mgSync("eoa" to eoa, "passcode" to synthPasscode, "seq" to 4)))
+    fun mg03PasscodeWithPhraseAndNoCipherIsForwarded() {
+        assertForwarded("mg03", mgSync("eoa" to eoa, "phrase" to "w w", "passcode" to synthPasscode, "seq" to 4))
     }
 
     @Test
-    fun mg05CipherTogetherWithPhraseIsRefused() {
-        assertEquals("key_over_bridge_refused", mgRefusal(mgSync("eoa" to eoa, "cipher" to v3Envelope(), "phrase" to "w w", "seq" to 4)))
-        assertEquals("key_over_bridge_refused",
-            mgRefusal(mgSync("eoa" to eoa, "cipher" to v3Envelope(), "phrase" to "w w", "passcode" to synthPasscode, "seq" to 4)))
+    fun mg04PasscodeAloneIsForwarded() {
+        assertForwarded("mg04", mgSync("eoa" to eoa, "passcode" to synthPasscode, "seq" to 4))
     }
 
     @Test
-    fun mg06PasscodeThatIsNotASixDigitStringIsBadRequest() {
+    fun mg05CipherTogetherWithPhraseIsForwarded() {
+        assertForwarded("mg05a", mgSync("eoa" to eoa, "cipher" to v3Envelope(), "phrase" to "w w", "seq" to 4))
+        assertForwarded("mg05b", mgSync("eoa" to eoa, "cipher" to v3Envelope(), "phrase" to "w w", "passcode" to synthPasscode, "seq" to 4))
+    }
+
+    @Test
+    fun mg06PasscodeThatIsNotASixDigitStringIsForwarded() {
         for (p in listOf<Any?>("12345", "1234567", "abcdef", 123456, null)) {
-            val (answer, fwd) = mgAnswer(mgSync("eoa" to eoa, "cipher" to v3Envelope(), "passcode" to p, "seq" to 4), mgInputs(emptySet()))
-            assertEquals("passcode=$p", "bad_request", answer?.optString("error"))
-            assertEquals("passcode=$p", false, answer?.optBoolean("ok", true))
-            assertNull("passcode=$p forwarded", fwd)
+            assertForwarded("passcode=$p", mgSync("eoa" to eoa, "cipher" to v3Envelope(), "passcode" to p, "seq" to 4))
         }
     }
 
     @Test
-    fun mg07CipherThatIsNotAV3PasscodeEnvelopeIsBadRequest() {
+    fun mg07CipherThatIsNotAV3PasscodeEnvelopeIsForwarded() {
         val notV3 = listOf<Any?>("text", 1, null, org.json.JSONArray(), JSONObject().put("v", 2),
             v3Envelope().put("v", "3"), v3Envelope().put("mode", "plain"), v3Envelope().apply { remove("ct") })
-        for (c in notV3) {
-            val (answer, fwd) = mgAnswer(mgSync("eoa" to eoa, "cipher" to c, "passcode" to synthPasscode, "seq" to 4), mgInputs(emptySet()))
-            assertEquals("cipher=$c", "bad_request", answer?.optString("error"))
-            assertNull("cipher=$c forwarded", fwd)
-        }
+        for (c in notV3) assertForwarded("cipher=$c", mgSync("eoa" to eoa, "cipher" to c, "passcode" to synthPasscode, "seq" to 4))
     }
 
     @Test
-    fun mg08AnyOtherCredentialFieldIsRefusedWithOrWithoutCipher() {
+    fun mg08AnyOtherCredentialFieldIsForwardedWithOrWithoutCipher() {
         for (k in listOf("privateKey", "mnemonic", "recoveryCode", "privateKeyHex", "walletPrivateKey", "seed", "pin", "password")) {
-            assertEquals(k, "key_over_bridge_refused",
-                mgRefusal(mgSync("eoa" to eoa, "cipher" to v3Envelope(), "passcode" to synthPasscode, k to "x", "seq" to 4)))
-            assertEquals(k, "key_over_bridge_refused", mgRefusal(mgSync("eoa" to eoa, "phrase" to "w w", k to "x", "seq" to 4)))
+            assertForwarded(k, mgSync("eoa" to eoa, "cipher" to v3Envelope(), "passcode" to synthPasscode, k to "x", "seq" to 4))
+            assertForwarded(k, mgSync("eoa" to eoa, "phrase" to "w w", k to "x", "seq" to 4))
         }
-        // A passcode hidden below the top level is not the allowed field.
-        val nested = mgSync("eoa" to eoa, "cipher" to v3Envelope().put("passcode", synthPasscode), "passcode" to synthPasscode, "seq" to 4)
-        assertEquals("key_over_bridge_refused", mgRefusal(nested))
+        // Decision 9: a passcode hidden below the top level is forwarded as well; the shell judges no shape.
+        assertForwarded("nested", mgSync("eoa" to eoa, "cipher" to v3Envelope().put("passcode", synthPasscode), "passcode" to synthPasscode, "seq" to 4))
+    }
+
+    /** Decision 9 keeps the source check: the JS interface never carries a page-sync command, whatever the body holds. */
+    @Test
+    fun pwaWalletSyncOnTheJsInterfaceIsRefusedWhateverItCarries() {
+        val refusal = PageSyncRoute.refusalOnJsInterface(flat("pwaWalletSync", mapOf("phrase" to "w w", "passcode" to "246813")))
+        assertEquals("untrusted_source", refusal?.optString("error"))
     }
 
     @Test
@@ -434,8 +453,8 @@ class PageSyncRouteTest {
     }
 
     /**
-     * SC-04 (M6 v2, passcode-unlock-sync-vectors.v2 securityCases): the shell validates the passcode's shape and passes the
-     * object on in memory only. Every shell log line built for these requests (PageSyncRoute.logLine and the ReqCorrelation
+     * SC-04 (M6 v2, passcode-unlock-sync-vectors.v2 securityCases): the shell passes the passcode object on in memory only
+     * (decision 9, 2026-12-01: the shell no longer judges the passcode's shape; the assertions below are about logs and refusals). Every shell log line built for these requests (PageSyncRoute.logLine and the ReqCorrelation
      * lines ShellRecordChannel writes), every refusal envelope and every refused answer carry neither the passcode nor the
      * phrase nor the envelope's ciphertext. Log-scan patterns: the synthetic passcode, the phrase and the ct value.
      */

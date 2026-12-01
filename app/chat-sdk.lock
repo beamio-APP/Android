@@ -9,6 +9,9 @@
 # Only the AAR is pinned by the build; pom, module and sources jar were checked online at lock time.
 # Pinned 2026-11-25: formal network.conet:chat:0.2.32, main and tag v0.2.32 at aa56cd0 on chat-sdk-android (replaces 0.2.30 6b48bb0);
 # enables accountCreateRegister in formal builds (spec r3si/r3sj item 63).
+# PENDING SDK TAG (2026-12-01, DECISIONS-owner-sdk-20261201.md, decisions 1-12): the SDK side of decision 9 (the shell passes a
+# pwaWalletSync through) and the SDK work of decisions 1-8 and 10-12 are not tagged yet. This pin is NOT changed here:
+# chat_sdk_version stays 0.2.32 (aa56cd0) until the SDK tag and its AAR have been reviewed and the pin is updated in its own review.
 chat_sdk_version=0.2.32
 chat_sdk_aar_sha256=9222188db7a6805992fa42814e313fc3a8eae0fffb500870105885acff0d9d58
 chat_sdk_source_commit=aa56cd0f01e7497101e835de2eb86a56519f1900

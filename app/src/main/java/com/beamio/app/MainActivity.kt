@@ -2018,8 +2018,9 @@ class MainActivity : ComponentActivity() {
     /**
      * pwaWalletSync / nativeMnemonicPreread (contract v3.3.1, errata E1): the page's own `trustedOrigin` is removed first and set
      * again only from the shell's verdict. Order: untrusted_source (nothing read, nothing forwarded), then key_over_bridge_refused
-     * for any credential field (pwaWalletSync allows `phrase` only; nativeMnemonicPreread allows none). Everything else goes to the SDK,
-     * which owns the format, stale_seq and overwrite rules; the SDK's answer passes through unchanged.
+     * for a credential field on nativeMnemonicPreread and the passcode commands only (decision 9, 2026-12-01: pwaWalletSync is
+     * forwarded whatever it carries; the shell checks the source only). Everything else goes to the SDK, which owns the format,
+     * stale_seq and overwrite rules; the SDK's answer passes through unchanged.
      */
     private fun handlePageSyncCommand(body: JSONObject, channel: WalletCredentialGate.Channel, deliver: (JSONObject) -> Unit) {
         val command = body.optString("type")

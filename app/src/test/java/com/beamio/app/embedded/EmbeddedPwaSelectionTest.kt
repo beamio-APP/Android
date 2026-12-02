@@ -317,12 +317,12 @@ class EmbeddedPwaSelectionTest {
         assertEquals(originalUpdate.toString(), JSONObject(File(root, "staging/update.json").readText()).toString())
     }
 
-    // 12 the embedded content digest is the same full value on iOS (treeDigest of the frozen 0.53.73 ZIP,
-    // = scripts/pwa-tree-digest.sh over the unzipped tree; cross-checked 2026-12-01)
+    // 12 the embedded content digest is the same full value on iOS (treeDigest of the frozen 0.53.74 ZIP,
+    // = scripts/pwa-tree-digest.sh over the unzipped tree; script cross-checked 2026-12-02 against the 0.53.73 ZIP = a896850d...)
     @Test
     fun embeddedContentDigestEqualsIosTreeDigestFullLength() {
-        assertEquals("78b38bdb3b3fd9be03901d3d691ea00e9f8a19cb58df97425d7e96f91185cf1e", BuildConfig.PWA_ZIP_SHA256)
-        assertEquals("a896850dca8e0c8818be00efff4c24101e38453710cdc73e598169bda90039f1", BuildConfig.PWA_CONTENT_SHA256)
+        assertEquals("9a66f53dd59cf3aa7073c91c7661477088a8959e0776ec2600dab12d72120afc", BuildConfig.PWA_ZIP_SHA256)
+        assertEquals("06f8291e6341a0419fa15871a25937f55a5cb68b91adb917abe2fa01cf3dd400", BuildConfig.PWA_CONTENT_SHA256)
     }
 
     // 13 store builds never touch OTA: signed objects and staging are ignored, record network is n/a
